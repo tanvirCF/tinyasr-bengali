@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinyasr-bengali"
+version = "0.1.0"
+description = "Fine-tune TelegramMessenger/TinyASR for Bengali on Kaggle and publish the result"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "huggingface_hub>=0.34",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# Torch and k2 must be built for each other, so they are installed separately (docs/setup.md).
+train = [
+    "jiwer>=3.0",
+    "kaldialign>=0.9",
+    # The trainer checkpoints its sampler in a way that Lhotse 2.0 removed.
+    "lhotse>=1.30,<2",
+    "numba>=0.61",
+    "numpy>=1.26",
+    "pypinyin>=0.50",
+    "safetensors>=0.4",
+    "sentencepiece>=0.2",
+    "soundfile>=0.12",
+    "soxr>=0.5",
+    "tensorboard>=2.17",
+]
+flow = ["kaggle>=2.2"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+tinyasr-bn = "tinyasr_bn.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tinyasr_bn = ["templates/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,105 @@
+name: Fine-tune
+
+# GitHub starts the Kaggle job, waits for it, backs the result up to Google Drive and
+# publishes it on Hugging Face.
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Run configuration
+        type: choice
+        options: [smoke, finetune]
+        default: smoke
+      publish:
+        description: Publish to Hugging Face if the model beats the original
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: kaggle-gpu
+
+env:
+  KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    outputs:
+      job: ${{ steps.submit.outputs.job }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install ".[flow]" --with-executables-from kaggle
+      - id: submit
+        env:
+          CONFIG: ${{ inputs.config }}
+          OWNER: ${{ vars.KAGGLE_USERNAME }}
+        run: |
+          tinyasr-bn submit --config "configs/$CONFIG.yaml" --owner "$OWNER" \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" | tee log
+          echo "job=$(tail -n 1 log)" >> "$GITHUB_OUTPUT"
+
+  # A GitHub job may last 6 hours and a Kaggle job 12, hence two of them.
+  wait:
+    needs: submit
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    outputs:
+      done: ${{ steps.wait.outputs.done }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install ".[flow]" --with-executables-from kaggle
+      - id: wait
+        env:
+          JOB: ${{ needs.submit.outputs.job }}
+        run: tinyasr-bn wait "$JOB" --timeout-minutes 345 --github-output "$GITHUB_OUTPUT"
+
+  wait-longer:
+    needs: [submit, wait]
+    if: needs.wait.outputs.done == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install ".[flow]" --with-executables-from kaggle
+      - env:
+          JOB: ${{ needs.submit.outputs.job }}
+        run: |
+          tinyasr-bn wait "$JOB" --timeout-minutes 345 --github-output result
+          grep -qx done=true result
+
+  deliver:
+    needs: [submit, wait, wait-longer]
+    if: >-
+      !cancelled() && needs.wait.result == 'success' &&
+      (needs.wait.outputs.done == 'true' || needs.wait-longer.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv tool install ".[flow]" --with-executables-from kaggle
+      - name: Download from Kaggle
+        env:
+          JOB: ${{ needs.submit.outputs.job }}
+        run: |
+          tinyasr-bn download "$JOB" output
+          cat output/artifacts/README.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Back up to Google Drive
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          FOLDER: tinyasr-bengali/${{ inputs.config }}-${{ github.run_number }}
+        run: |
+          sudo apt-get install --yes --quiet rclone
+          install -m 600 /dev/null "$RUNNER_TEMP/rclone.conf"
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copy output/artifacts "gdrive:$FOLDER"
+      - name: Publish to Hugging Face
+        if: inputs.publish
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          REPO: ${{ vars.HF_MODEL_ID }}
+        run: tinyasr-bn publish output/artifacts --repo "$REPO"

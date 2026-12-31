@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+/work/
+/dist/
+/build/
+# Credentials never belong in this repository.
+.env
+kaggle.json
+rclone.conf

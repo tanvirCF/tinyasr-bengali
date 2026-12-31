@@ -1,0 +1,36 @@
+# Full fine-tuning run: two T4 GPUs on Kaggle.
+name: tinyasr-bengali-v1
+seed: 42
+
+upstream:
+  repo: TelegramMessenger/TinyASR
+  revision: 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+  icefall_revision: b7d623af542d6100cbe0e982bf69ca36dbc5fe83
+
+data:
+  dev_clips_per_corpus: 400
+  fleurs:
+    repo: google/fleurs
+    revision: 70bb2e84b976b7e960aa89f1c648e09c59f894dd
+    weight: 0.25
+  common_voice:
+    repo: fsicoli/common_voice_17_0
+    revision: 8262c16bf297c87a9cd88c51997c4758ed7a8ba2
+    weight: 0.75
+    other_shards: [0, 1]
+
+train:
+  start_step: 1000
+  steps: 4000
+  cooldown: 1500
+  lr_scale: 0.3
+  max_duration: 300
+  save_every: 250
+  precision: fp16  # T4 has no native bf16
+  num_workers: 2
+  average_last: 4
+
+qat:
+  steps: 1000
+  save_every: 250
+  lr_scale: 0.105
